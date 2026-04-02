@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Snake Plus+ Ultra Smooth</title>
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            background: #050510;
+            color: #fff;
+            font-family: 'Segoe UI', sans-serif;
+            overflow: hidden;
+            touch-action: none;
+        }
+        .ui-container {
+            width: 100%;
+            max-width: 600px;
+            display: flex;
+            justify-content: space-between;
+            padding: 15px 25px;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            box-sizing: border-box;
+            margin-bottom: 20px;
+            z-index: 10;
+        }
+        .stat-box { font-size: 24px; font-weight: bold; text-shadow: 0 0 15px rgba(255,255,255,0.4); }
+        #game-wrapper {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            aspect-ratio: 1 / 1;
+        }
+        canvas { 
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at center, #111122 0%, #05050a 100%);
+            border-radius: 15px;
+            box-shadow: 0 0 40px rgba(0, 210, 255, 0.15), inset 0 0 30px rgba(0,0,0,0.8);
+            display: block;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="ui-container">
+        <div class="stat-box" id="score">SCORE: 0</div>
+        <div class="stat-box" id="multiplier" style="color: #ff007c;">COMBO: x1</div>
+    </div>
+
+    <div id="game-wrapper">
+        <canvas id="snakeGame" width="800" height="800"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("snakeGame");
+        const ctx = canvas.getContext("2d");
+        const scoreElement = document.getElementById("score");
+        const multiElement = document.getElementById("multiplier");
+
+        // 게임 핵심 설정 (해상도가 높아졌으므로 수치도 커짐)
+        const radius = 18; // 뱀의 두께(반지름)
+        let speed = 7;     // 1프레임당 이동하는 픽셀 수 (부드러운 이동의 핵심)
+        const historySpacing = 6; // 꼬리 간격 프레임
+        
+        let score = 0;
+        let combo = 1;
+        let food = spawnFood();
+        
+        // 부드러운 이동을 위한 변수들
+        let x = 400;
+        let y = 400;
+        let vx = speed;
+        let vy = 0;
+        let nextVx = speed;
+        let nextVy = 0;
+        
+        // 뱀의 모든 이동 경로를 기록하여 꼬리가 그 경로를 정확히 따라가게 함
+        let pathHistory = [];
+        let snakeLength = 10; // 초기 길이 (마디 수)
+
+        let gameOver = false;
+
+        // 키보드 조작 (완전 부드러운 방향 전환)
+        document.addEventListener("keydown", (e) => {
+            if([37,38,39,40].includes(e.keyCode)) e.preventDefault();
+            
+            // 현재 이동 방향의 반대 방향으로는 꺾을 수 없음
+            if ((e.keyCode === 37 || e.key === 'a') && vx === 0) { nextVx = -speed; nextVy = 0; }
+            if ((e.keyCode === 38 || e.key === 'w') && vy === 0) { nextVx = 0; nextVy = -speed; }
+            if ((e.keyCode === 39 || e.key === 'd') && vx === 0) { nextVx = speed; nextVy = 0; }
+            if ((e.keyCode === 40 || e.key === 's') && vy === 0) { nextVx = 0; nextVy = speed; }
+        });
+
+        function spawnFood() {
+            // 가장자리에 너무 붙지 않게 랜덤 좌표 생성
+            return {
+                x: Math.floor(Math.random() * 700) + 50,
+                y: Math.floor(Math.random() * 700) + 50,
+                color: Math.random() > 0.8 ? '#f1c40f' : '#ff4757', // 20% 확률로 황금 사과
+                pulse: 0
+            };
+        }
+
+        function update() {
+            if (gameOver) return;
+
+            vx = nextVx;
+            vy = nextVy;
+
+            x += vx;
+            y += vy;
+
+            // 부드러운 화면 반대편 이동 (스크린 랩)
+            if (x < -radius) x = canvas.width + radius;
+            if (x > canvas.width + radius) x = -radius;
+            if (y < -radius) y = canvas.height + radius;
+            if (y > canvas.height + radius) y = -radius;
+
+            // 현재 위치를 히스토리에 저장
+            pathHistory.unshift({x: x, y: y});
+
+            // 배열 메모리 관리 (필요한 길이까지만 유지)
+            if (pathHistory.length > snakeLength * historySpacing + 20) {
+                pathHistory.length = snakeLength * historySpacing + 20;
+            }
+
+            // 먹이 충돌 판정 (원과 원의 충돌 판정)
+            let dx = x - food.x;
+            let dy = y - food.y;
+            let distance = Math.sqrt(dx * dx + dy * dy);
+
+            if (distance < radius + 20) { // 20은 먹이의 대략적인 반지름
+                if (food.color === '#f1c40f') {
+                    score += 50 * combo;
+                    combo++;
+                } else {
+                    score += 10 * combo;
+                }
+                snakeLength += 3; // 먹을 때마다 길이가 3마디씩 확 늘어남
+                speed = Math.min(15, speed + 0.1); // 속도가 미세하게 점점 빨라짐
+                
+                // 현재 방향 유지하며 속도 업데이트
+                if(vx > 0) nextVx = speed; else if(vx < 0) nextVx = -speed;
+                if(vy > 0) nextVy = speed; else if(vy < 0) nextVy = -speed;
+
+                scoreElement.innerHTML = `SCORE: ${score}`;
+                multiElement.innerHTML = `COMBO: x${combo}`;
+                food = spawnFood();
+            }
+
+            // 자기 몸 충돌 판정
+            // 머리와 너무 가까운 앞부분 꼬리는 제외하고 검사
+            for (let i = historySpacing * 5; i < snakeLength * historySpacing; i += historySpacing) {
+                if (pathHistory[i]) {
+                    let part = pathHistory[i];
+                    let selfDx = x - part.x;
+                    let selfDy = y - part.y;
+                    let selfDist = Math.sqrt(selfDx * selfDx + selfDy * selfDy);
+                    
+                    if (selfDist < radius * 1.5) { // 약간의 여유를 둔 충돌 판정
+                        gameOver = true;
+                        setTimeout(() => {
+                            alert(`게임 오버!\n최종 점수: ${score}\n최대 콤보: x${combo}`);
+                            location.reload();
+                        }, 100);
+                    }
+                }
+            }
+        }
+
+        function draw(time) {
+            // 이전 프레임 잔상을 살짝 남겨 모션 블러 효과 연출
+            ctx.fillStyle = "rgba(5, 5, 10, 0.4)";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 그리드 장식
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.03)";
+            ctx.lineWidth = 2;
+            for(let i=0; i<canvas.width; i+=40) {
+                ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, canvas.height); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(canvas.width, i); ctx.stroke();
+            }
+
+            // 먹이 그리기 (크기가 커졌다 작아졌다 하는 애니메이션)
+            food.pulse = Math.sin(time / 150) * 4;
+            ctx.shadowBlur = 25;
+            ctx.shadowColor = food.color;
+            ctx.fillStyle = food.color;
+            ctx.beginPath();
+            ctx.arc(food.x, food.y, 18 + food.pulse, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // 먹이 안쪽 반짝임
+            ctx.fillStyle = "white";
+            ctx.beginPath();
+            ctx.arc(food.x - 5, food.y - 5, 5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 뱀 꼬리부터 머리 순서로 그리기 (겹칠 때 머리가 위로 오게)
+            for (let i = snakeLength - 1; i >= 0; i--) {
+                let index = i * historySpacing;
+                if (!pathHistory[index]) continue;
+
+                let p = pathHistory[index];
+                let isHead = (i === 0);
+
+                // 몸통 그라데이션 색상 (머리쪽은 밝은 사이언, 꼬리쪽은 딥 블루)
+                let ratio = 1 - (i / snakeLength);
+                let r = Math.floor(0);
+                let g = Math.floor(150 + (105 * ratio));
+                let b = Math.floor(200 + (55 * ratio));
+                
+                ctx.shadowBlur = isHead ? 30 : 10;
+                ctx.shadowColor = `rgb(0, 255, 255)`;
+                ctx.fillStyle = `rgb(${r},${g},${b})`;
+
+                ctx.beginPath();
+                // 꼬리로 갈수록 미세하게 얇아지는 효과
+                let currentRadius = isHead ? radius : Math.max(radius * 0.6, radius - (i * 0.1));
+                ctx.arc(p.x, p.y, currentRadius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // 뱀의 머리 장식 (눈동자)
+                if (isHead) {
+                    ctx.shadowBlur = 0;
+                    ctx.fillStyle = "white";
+                    
+                    let eyeOffsetX = 0, eyeOffsetY = 0;
+                    let eyeDist = 8;
+                    
+                    // 이동 방향에 따라 눈의 위치 계산
+                    if(vx > 0) { eyeOffsetX = eyeDist; }
+                    if(vx < 0) { eyeOffsetX = -eyeDist; }
+                    if(vy > 0) { eyeOffsetY = eyeDist; }
+                    if(vy < 0) { eyeOffsetY = -eyeDist; }
+
+                    // 두 개의 눈
+                    ctx.beginPath();
+                    ctx.arc(p.x + eyeOffsetX + (vy === 0 ? 0 : 7), p.y + eyeOffsetY + (vx === 0 ? 0 : 7), 4, 0, Math.PI*2);
+                    ctx.arc(p.x + eyeOffsetX - (vy === 0 ? 0 : 7), p.y + eyeOffsetY - (vx === 0 ? 0 : 7), 4, 0, Math.PI*2);
+                    ctx.fill();
+                }
+            }
+            ctx.shadowBlur = 0;
+        }
+
+        // 60FPS에 맞춰서 부드럽게 무한 반복
+        function gameLoop(time) {
+            update();
+            draw(time);
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 게임 시작 시 초기 뱀 몸통 좌표를 채워줌
+        for(let i=0; i<snakeLength * historySpacing; i++) {
+            pathHistory.push({x: 400 - (i * vx), y: 400});
+        }
+
+        requestAnimationFrame(gameLoop);
+    </script>
+</body>
+</html>
